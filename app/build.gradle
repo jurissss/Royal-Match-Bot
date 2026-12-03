@@ -1,2 +1,12 @@
 plugins { id 'com.android.application' }
-android { namespace 'pl.rmb'; compileSdk 35; defaultConfig { applicationId 'pl.rmb'; minSdk 30; targetSdk 35; versionCode 3; versionName '1.2-prototype' } }
+android {
+ namespace 'pl.rmb'
+ compileSdk 35
+ defaultConfig {
+  applicationId 'pl.rmb'
+  minSdk 30
+  targetSdk 35
+  versionCode 4
+  versionName '1.3'
+ }
+}

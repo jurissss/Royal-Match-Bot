@@ -1,5 +1,10 @@
 name: Build APK
-on: [workflow_dispatch, push]
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -12,8 +17,35 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: gradle assembleDebug
+      - name: Restore permanent APK signing key
+        env:
+          RMB_KEYSTORE: ${{ secrets.RMB_KEYSTORE }}
+        run: |
+          set -eu
+          if [ -z "$RMB_KEYSTORE" ]; then
+            echo "::error::Configure repository secret RMB_KEYSTORE before building. No temporary signing key will be generated."
+            exit 1
+          fi
+          umask 077
+          mkdir -p "$HOME/.android"
+          printf '%s' "$RMB_KEYSTORE" | base64 --decode > "$HOME/.android/debug.keystore"
+          keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey >/dev/null
+          fingerprint=$(keytool -exportcert -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey | sha256sum | cut -d' ' -f1)
+          test "$fingerprint" = "ccbe01b40b96c82761b4fe7dc54cf608014ed3a81ba184a3780cc8264469f21c"
+      - name: Build signed APK
+        run: gradle assembleDebug
+      - name: Verify APK certificate
+        run: |
+          set -eu
+          apksigner=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
+          test -n "$apksigner"
+          "$apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | tee "$RUNNER_TEMP/cert.txt"
+          grep -i 'SHA-256 digest: ccbe01b40b96c82761b4fe7dc54cf608014ed3a81ba184a3780cc8264469f21c' "$RUNNER_TEMP/cert.txt"
       - uses: actions/upload-artifact@v4
         with:
           name: RoyalMatchBot-APK
           path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+      - name: Remove signing key
+        if: always()
+        run: rm -f "$HOME/.android/debug.keystore"
