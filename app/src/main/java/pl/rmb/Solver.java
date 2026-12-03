@@ -15,14 +15,11 @@ public class Solver {
  public static int[] best(char[][] b,int movesLeft,Set<String> excluded){remaining=movesLeft;deadline=System.nanoTime()+2000000000L;int obstacles=0;for(char[] row:b)for(char c:row)if(obstacle(c))obstacles++;goalWeight=5+damage*0.4;if(adaptive&&obstacles>0&&obstacles<=5)goalWeight*=1.35;
  List<Move> moves=generate(b);moves.removeIf(m->excluded.contains(Arrays.toString(new int[]{m.r,m.c,m.y,m.x})));candidates=moves.size();if(moves.isEmpty()){reason="brak ruchu";return null;}
  Move best=null,strong=null;double high=-1e9;for(Move m:moves)if(m.combination&&(strong==null||m.value>strong.value))strong=m;
- Map<Move,Double> scores=new HashMap<>();
- for(Move m:moves){double v=m.value;if(depth>1&&forecast>0&&System.nanoTime()<deadline)v+=Math.sqrt(discount())*future(m.next,1);scores.put(m,v);}
- moves.sort((a,z)->Double.compare(scores.get(z),scores.get(a)));
- if(depth>2&&forecast>0)for(Move m:moves.subList(0,Math.min(8,moves.size()))){if(System.nanoTime()>=deadline)break;double v=m.value+Math.sqrt(discount())*future(m.next,Math.min(depth-1,remaining-1));scores.put(m,Math.max(scores.get(m),v));}
- for(Move m:moves){double v=scores.get(m);if(v>high){high=v;best=m;}}
+ // Evaluate each first move and exactly one subsequent player move.
+ for(Move m:moves){double v=m.value;if(remaining>1&&forecast>0)v+=Math.sqrt(discount())*future(m.next,1);if(v>high){high=v;best=m;}}
  if(strong!=null&&best!=null&&!best.combination&&deferred>=delayLimit&&strong.value>0)best=strong;
  if(best==null)return null;predictedTargets=best.targets;reason=(best.combination?"kombinacja":"ruch")+" zniszcz. "+best.destroyed+" • cele "+best.targets;return new int[]{best.r,best.c,best.y,best.x};}
- static double future(char[][] b,int d){if(d<=0||System.nanoTime()>=deadline)return 0;List<Move> ms=generate(b);double max=0;for(Move m:ms.subList(0,Math.min(4,ms.size()))){if(System.nanoTime()>=deadline)break;max=Math.max(max,m.value+(d>1?discount()*future(m.next,d-1):0));}return max;}
+ static double future(char[][] b,int d){if(d<=0)return 0;List<Move> ms=generate(b);double max=0;for(Move m:ms)max=Math.max(max,m.value);return max;}
  static boolean isCombo(char[][] b,int[] m){return (m[0]!=m[2]||m[1]!=m[3])&&power(b[m[0]][m[1]])&&power(b[m[2]][m[3]]);}
  static boolean hasCombo(char[][] b){for(int r=0;r<b.length;r++)for(int c=0;c<b[r].length;c++)if(power(b[r][c])){if(inside(b,r+1,c)&&power(b[r+1][c]))return true;if(inside(b,r,c+1)&&power(b[r][c+1]))return true;}return false;}
  static List<Move> generate(char[][] b){List<Move> out=new ArrayList<>();for(int r=0;r<b.length;r++)for(int c=0;c<b[r].length;c++){char a=b[r][c];if(!movable(a))continue;if(power(a))add(b,out,new Move(r,c,r,c));for(int[] d:new int[][]{{0,1},{1,0}}){int y=r+d[0],x=c+d[1];if(inside(b,y,x)&&movable(b[y][x])&&(a!=b[y][x]||power(a)&&power(b[y][x]))){add(b,out,new Move(r,c,y,x));if(color(a)&&color(b[y][x])||power(a)&&power(b[y][x]))add(b,out,new Move(y,x,r,c));}}}out.sort((a,z)->Double.compare(z.value,a.value));return out;}
