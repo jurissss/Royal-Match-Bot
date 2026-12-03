@@ -23,10 +23,16 @@ public class Bot extends AccessibilityService {
  last=now;lastGrid=grid;if(stable<1000)stable++;if(stable<1)return;
  if(pending!=null){if(SystemClock.elapsedRealtime()-sentAt<Strategy.get(getSharedPreferences("cfg",0),6)*1000L){status("Czekam na efekt");return;}failed.add(Arrays.toString(pending));pending=null;}
  android.content.SharedPreferences prefs=getSharedPreferences("cfg",0);
- Solver.damage=Strategy.get(prefs,0);Solver.combine=Strategy.get(prefs,1);Solver.createWeight=Strategy.get(prefs,2);Solver.forecast=Strategy.get(prefs,3);Solver.depth=Strategy.get(prefs,4);Solver.delayLimit=Strategy.get(prefs,5);Solver.deferred=deferredCount;Solver.adaptive=cfg("adaptive");
- int[] m=Solver.best(board,15,failed);
+ Solver.superMode=prefs.getBoolean("superBall",false);Solver.damage=Strategy.get(prefs,0);Solver.combine=Strategy.get(prefs,1);Solver.createWeight=Strategy.get(prefs,2);Solver.forecast=Strategy.get(prefs,3);Solver.depth=Strategy.get(prefs,4);Solver.delayLimit=Strategy.get(prefs,5);Solver.deferred=deferredCount;Solver.adaptive=cfg("adaptive");
+ HudReader.State hudState=HudReader.read(getRootInActiveWindow(),src.getWidth(),src.getHeight());
+ Solver.goals=new HashMap<>(hudState.goals);
+ int left=hudState.moves>0?hudState.moves:15;
+ long start=SystemClock.elapsedRealtime();
+ int[] m=Solver.best(board,left,failed);
+ long elapsed=SystemClock.elapsedRealtime()-start;
+ prefs.edit().putString("lastAnalysis","Ruchy: "+(hudState.moves>=0?hudState.moves:"nieodczytane")+" | cele: "+hudState.goals+" | kandydaci: "+Solver.candidates+" | "+elapsed+" ms | "+Solver.reason).apply();
  if(m==null){if(++stuck>=3){stuck=0;recalibrate=true;failed.clear();if(++recoveries>=3){stop("Brak ruchu po 3 kalibracjach");return;}status("Kalibracja "+recoveries+"/3");}else status("Brak ruchu • pola "+grid.known+" • odrzucone "+failed.size());return;} stuck=0;
- status(gridCols+"x"+gridRows+" • pola "+grid.known+" • ruchy "+Solver.candidates+" • "+Solver.reason);
+ status(gridCols+"x"+gridRows+" • pola "+grid.known+" • poz. "+(hudState.moves>=0?hudState.moves:"?")+" • opcje "+Solver.candidates+" • "+Solver.reason);
  if(!cfg("auto")){panel.setText("STOP • R"+(m[0]+1)+" K"+(m[1]+1)+" → R"+(m[2]+1)+" K"+(m[3]+1));return;}
  before=grid;predicted=Solver.predictedTargets;deferredMove=Solver.hasCombo(board)&&!Solver.isCombo(board,m);pending=m;sentAt=SystemClock.elapsedRealtime();
  tap(src,(int)Math.round(gridX+gridPitch*m[1]),(int)Math.round(gridY+gridPitch*m[0]),(int)Math.round(gridX+gridPitch*m[3]),(int)Math.round(gridY+gridPitch*m[2]));
@@ -47,7 +53,7 @@ public class Bot extends AccessibilityService {
    d+=Math.abs(Color.red(u)-Color.red(v))+Math.abs(Color.green(u)-Color.green(v))+Math.abs(Color.blue(u)-Color.blue(v));
   }return d/48;
  }
- String[] tileKeys={"R","G","B","Y","L","P","T","H","V","X","X2","O","C","A"};
+ String[] tileKeys={"R","G","B","Y","L","S","P","T","H","V","X","X2","O","C","A"};
  Grid lattice(double pitch,double cx,double cy){
   while(cx-pitch>=pitch*.43+2)cx-=pitch;
   while(cy-pitch>=360+pitch*.43)cy-=pitch;
