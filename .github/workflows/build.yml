@@ -27,13 +27,14 @@ jobs:
             exit 1
           fi
           umask 077
-          mkdir -p "$HOME/.android"
-          printf '%s' "$RMB_KEYSTORE" | base64 --decode > "$HOME/.android/debug.keystore"
-          keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey >/dev/null
-          fingerprint=$(keytool -exportcert -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey | sha256sum | cut -d' ' -f1)
+          printf '%s' "$RMB_KEYSTORE" | base64 --decode > "$RUNNER_TEMP/rmb-signing.jks"
+          keytool -list -keystore "$RUNNER_TEMP/rmb-signing.jks" -storepass android -alias androiddebugkey >/dev/null
+          fingerprint=$(keytool -exportcert -keystore "$RUNNER_TEMP/rmb-signing.jks" -storepass android -alias androiddebugkey | sha256sum | cut -d' ' -f1)
           test "$fingerprint" = "ccbe01b40b96c82761b4fe7dc54cf608014ed3a81ba184a3780cc8264469f21c"
       - name: Build signed APK
-        run: gradle assembleDebug
+        env:
+          RMB_SIGNING_FILE: ${{ runner.temp }}/rmb-signing.jks
+        run: gradle --no-build-cache --rerun-tasks clean assembleDebug
       - name: Verify APK certificate
         run: |
           set -eu
@@ -48,4 +49,4 @@ jobs:
           if-no-files-found: error
       - name: Remove signing key
         if: always()
-        run: rm -f "$HOME/.android/debug.keystore"
+        run: rm -f "$RUNNER_TEMP/rmb-signing.jks"
