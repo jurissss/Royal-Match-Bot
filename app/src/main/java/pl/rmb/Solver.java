@@ -8,24 +8,32 @@ public class Solver {
  static boolean obstacle(char c){return "XOCQFJMWZ".indexOf(c)>=0;}
  static boolean inside(char[][] b,int r,int c){return r>=0&&r<b.length&&c>=0&&c<b[r].length;}
  static char[][] copy(char[][] b){char[][] n=new char[b.length][];for(int i=0;i<b.length;i++)n[i]=b[i].clone();return n;}
- static class Move {int r,c,y,x;double value;int destroyed,targets;char[][] next;Move(int r,int c,int y,int x){this.r=r;this.c=c;this.y=y;this.x=x;}}
- static String reason="";static int candidates=0; static int remaining=15; static double goalWeight=30;
+ static class Move {int r,c,y,x;double value;int destroyed,targets;boolean combination;char[][] next;Move(int r,int c,int y,int x){this.r=r;this.c=c;this.y=y;this.x=x;}}
+ static String reason="";static int candidates=0; static int remaining=15; static double goalWeight=30; static int damage=90,combine=65,createWeight=25,forecast=30,depth=3,delayLimit=2,deferred=0;static boolean adaptive=true;static int predictedTargets=0;static long deadline;static double discount(){return forecast/100.0;}
  public static int[] best(char[][] b){return best(b,15);}
  public static int[] best(char[][] b,int movesLeft){return best(b,movesLeft,Collections.emptySet());}
- public static int[] best(char[][] b,int movesLeft,Set<String> excluded){remaining=movesLeft;goalWeight=movesLeft<=3?60:movesLeft<=6?45:30;List<Move> moves=generate(b);moves.removeIf(m->excluded.contains(Arrays.toString(new int[]{m.r,m.c,m.y,m.x})));candidates=moves.size();if(moves.isEmpty()){reason="brak ruchu";return null;}Move best=null;double high=-1e9;for(Move m:moves){double v=m.value+(remaining<=1?0:0.68*future(m.next,Math.min(2,remaining-1)));if(v>high){high=v;best=m;}}reason=(best.r==best.y&&best.c==best.x?"aktywacja":power(b[best.r][best.c])&&power(b[best.y][best.x])?"kombinacja":"plan 3 ruchów")+" zniszcz. "+best.destroyed+" • cele "+best.targets;return new int[]{best.r,best.c,best.y,best.x};}
- static double future(char[][] b,int depth){if(depth==0)return 0;List<Move> ms=generate(b);double max=0;for(Move m:ms.subList(0,Math.min(5,ms.size())))max=Math.max(max,m.value+(depth>1?0.65*future(m.next,depth-1):0));return max;}
+ public static int[] best(char[][] b,int movesLeft,Set<String> excluded){remaining=movesLeft;deadline=System.nanoTime()+350000000L;int obstacles=0;for(char[] row:b)for(char c:row)if(obstacle(c))obstacles++;goalWeight=5+damage*0.4;if(adaptive&&obstacles>0&&obstacles<=5)goalWeight*=1.35;
+ List<Move> moves=generate(b);moves.removeIf(m->excluded.contains(Arrays.toString(new int[]{m.r,m.c,m.y,m.x})));candidates=moves.size();if(moves.isEmpty()){reason="brak ruchu";return null;}
+ Move best=null,strong=null;double high=-1e9;for(Move m:moves)if(m.combination&&(strong==null||m.value>strong.value))strong=m;
+ for(Move m:moves){double v=m.value;if(System.nanoTime()<deadline&&depth>1&&forecast>0)v+=discount()*future(m.next,Math.min(depth-1,remaining-1));if(v>high){high=v;best=m;}}
+ if(strong!=null&&best!=null&&!best.combination&&((deferred>=delayLimit&&strong.value>0)||strong.value>=best.value*1.25&&strong.targets>best.targets))best=strong;
+ if(best==null)return null;predictedTargets=best.targets;reason=(best.combination?"kombinacja":"ruch")+" zniszcz. "+best.destroyed+" • cele "+best.targets;return new int[]{best.r,best.c,best.y,best.x};}
+ static double future(char[][] b,int d){if(d<=0||System.nanoTime()>=deadline)return 0;List<Move> ms=generate(b);double max=0;for(Move m:ms.subList(0,Math.min(4,ms.size()))){if(System.nanoTime()>=deadline)break;max=Math.max(max,m.value+(d>1?discount()*future(m.next,d-1):0));}return max;}
+ static boolean isCombo(char[][] b,int[] m){return (m[0]!=m[2]||m[1]!=m[3])&&power(b[m[0]][m[1]])&&power(b[m[2]][m[3]]);}
+ static boolean hasCombo(char[][] b){for(int r=0;r<b.length;r++)for(int c=0;c<b[r].length;c++)if(power(b[r][c])){if(inside(b,r+1,c)&&power(b[r+1][c]))return true;if(inside(b,r,c+1)&&power(b[r][c+1]))return true;}return false;}
  static List<Move> generate(char[][] b){List<Move> out=new ArrayList<>();for(int r=0;r<b.length;r++)for(int c=0;c<b[r].length;c++){char a=b[r][c];if(!movable(a))continue;if(power(a))add(b,out,new Move(r,c,r,c));for(int[] d:new int[][]{{0,1},{1,0}}){int y=r+d[0],x=c+d[1];if(inside(b,y,x)&&movable(b[y][x])&&a!=b[y][x]||inside(b,y,x)&&power(a)&&power(b[y][x]))add(b,out,new Move(r,c,y,x));}}out.sort((a,z)->Double.compare(z.value,a.value));return out;}
  static void add(char[][] b,List<Move> out,Move m){char a=b[m.r][m.c],z=b[m.y][m.x];boolean tap=m.r==m.y&&m.c==m.x;char[][] n=copy(b);boolean[][] hit=new boolean[b.length][b[0].length];double value=0;char create=0;
- if(power(a)&&power(z)&&!tap){mark(hit,m.r,m.c);mark(hit,m.y,m.x);combo(n,hit,m.y,m.x,a,z);n[m.r][m.c]='.';n[m.y][m.x]='.';value=2;}
- else if(tap&&power(a)){if(a=='L')return;value=0;blast(n,hit,m.r,m.c,a,'?');n[m.r][m.c]='.';}
- else if(!tap&&(power(a)||power(z))){char p=power(a)?a:z, other=power(a)?z:a;if(!color(other))return;int r=power(a)?m.y:m.r,c=power(a)?m.x:m.c;value=0;mark(hit,m.r,m.c);mark(hit,m.y,m.x);blast(n,hit,r,c,p,other);n[power(a)?m.r:m.y][power(a)?m.c:m.x]='.';}
+ if(power(a)&&power(z)&&!tap){mark(hit,m.r,m.c);mark(hit,m.y,m.x);combo(n,hit,m.y,m.x,a,z);n[m.r][m.c]='.';n[m.y][m.x]='.';m.combination=true;m.destroyed=2;value=2+combine*0.23;}
+ else if(tap&&power(a)){if(a=='L')return;value=0;blast(n,hit,m.r,m.c,a,'?');n[m.r][m.c]='.';m.destroyed=1;value=2;}
+ else if(!tap&&(power(a)||power(z))){char p=power(a)?a:z, other=power(a)?z:a;if(!color(other))return;int r=power(a)?m.y:m.r,c=power(a)?m.x:m.c;value=0;mark(hit,m.r,m.c);mark(hit,m.y,m.x);blast(n,hit,r,c,p,other);n[power(a)?m.r:m.y][power(a)?m.c:m.x]='.';m.destroyed=1;value=2;}
  else if(!tap&&color(a)&&color(z)){n[m.r][m.c]=z;n[m.y][m.x]=a;char p=matches(n,hit,m.r,m.c),q=matches(n,hit,m.y,m.x);if(p==0&&q==0)return;create=rank(p)>=rank(q)?p:q;value=remaining<=1?0:creationValue(create);}
  else return;
  boolean[][] expanded=new boolean[b.length][b[0].length];for(int it=0;it<n.length*n[0].length;it++){boolean changed=false;for(int r=0;r<n.length;r++)for(int c=0;c<n[r].length;c++)if(hit[r][c]&&!expanded[r][c]&&power(n[r][c])){expanded[r][c]=true;blast(n,hit,r,c,n[r][c],n[r][c]=='L'?mostColor(n):'?');changed=true;}if(!changed)break;}
- Set<Integer> goals=new HashSet<>();for(int r=0;r<n.length;r++)for(int c=0;c<n[r].length;c++)if(hit[r][c]){if(obstacle(n[r][c]))goals.add(r*100+c);if(movable(n[r][c])){m.destroyed++;value+=1;for(int[] d:D){int y=r+d[0],x=c+d[1];if(inside(n,y,x)&&obstacle(n[y][x]))goals.add(y*100+x);}n[r][c]='.';}}
- m.targets=goals.size();value+=goals.size()*goalWeight; if(power(create))n[m.y][m.x]=create;
- gravity(n);if(remaining>1)value+=0.12*(potential(n)-potential(b));m.value=value;m.next=n;out.add(m);}
- static int creationValue(char p){return p=='L'?60:p=='T'?30:p=='P'?20:p=='H'||p=='V'?15:0;}
+ Set<Integer> goals=new HashSet<>();for(int r=0;r<n.length;r++)for(int c=0;c<n[r].length;c++)if(hit[r][c]){if(obstacle(n[r][c]))goals.add(r*100+c);if(movable(n[r][c])){m.destroyed++;value+=2;for(int[] d:D){int y=r+d[0],x=c+d[1];if(inside(n,y,x)&&obstacle(n[y][x]))goals.add(y*100+x);}n[r][c]='.';}}
+ m.targets=goals.size();value+=goals.size()*goalWeight;for(int id:goals){int r=id/100,c=id%100; if(n[r][c]=='Z')n[r][c]='T';else n[r][c]='?';} if(power(create)){int rr=matchesCell(b,m,create)?m.y:m.r,cc=rr==m.y&&m.r!=m.y?m.x:(matchesCell(b,m,create)?m.x:m.c);n[rr][cc]=create;}
+ gravity(n);if(remaining>1)value+=0.04*discount()*(potential(n)-potential(b));m.value=value;m.next=n;out.add(m);}
+ static boolean matchesCell(char[][] b,Move m,char p){char[][] n=copy(b);char a=n[m.r][m.c];n[m.r][m.c]=n[m.y][m.x];n[m.y][m.x]=a;return matches(n,new boolean[n.length][n[0].length],m.y,m.x)==p;}
+ static int creationValue(char p){return (p=='L'?80:p=='T'?40:p=='P'?24:p=='H'||p=='V'?16:0)*createWeight/100;}
  static boolean rocket(char p){return p=='H'||p=='V';}
  static char mostColor(char[][] b){int[] counts=new int[4];String colors="RGBY";for(char[] row:b)for(char c:row){int i=colors.indexOf(c);if(i>=0)counts[i]++;}int best=0;for(int i=1;i<4;i++)if(counts[i]>counts[best])best=i;return colors.charAt(best);}
  static void area(boolean[][] hit,int r,int c,int radius){for(int y=r-radius;y<=r+radius;y++)for(int x=c-radius;x<=c+radius;x++)mark(hit,y,x);}

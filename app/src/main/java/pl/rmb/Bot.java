@@ -1,13 +1,13 @@
 package pl.rmb;
 import android.accessibilityservice.*;import android.view.accessibility.*;import android.graphics.*;import android.os.*;import android.view.*;import android.widget.*;import java.util.*;
 public class Bot extends AccessibilityService {
- Handler h=new Handler(Looper.getMainLooper()); WindowManager wm; TextView panel; boolean run=false,busy=false; String pkg=""; int spent=0; String last=""; int stable=0; int unknown=0; int gridY=469,gridX=48,gridRows=11,gridCols=9; final Set<String> failed=new HashSet<>(); int[] pending=null; long sentAt=0; static final String GAME="com.dreamgames.royalmatch"; Map<String,Bitmap> templates=new HashMap<>();
+ Handler h=new Handler(Looper.getMainLooper()); WindowManager wm; TextView panel; boolean run=false,busy=false; String pkg=""; int spent=0; String last=""; int stable=0; int unknown=0; int gridY=469,gridX=48,gridRows=11,gridCols=9; final Set<String> failed=new HashSet<>(); int[] pending=null; long sentAt=0; Grid before=null; int predicted=0; boolean deferredMove=false; int deferredCount=0; static final String GAME="com.dreamgames.royalmatch"; Map<String,Bitmap> templates=new HashMap<>();
  public void onServiceConnected(){spent=getSharedPreferences("state",0).getBoolean("paid",false)?1900:0;wm=getSystemService(WindowManager.class);try{for(String f:getAssets().list(""))if(f.endsWith(".png"))templates.put(f.replace(".png",""),BitmapFactory.decodeStream(getAssets().open(f)));}catch(Exception e){} h.post(loop);}
  String activePackage(){AccessibilityNodeInfo root=getRootInActiveWindow();if(root==null)return "";try{return root.getPackageName()==null?"":root.getPackageName().toString();}finally{root.recycle();}}
  boolean inGame(){return GAME.equals(activePackage());}
- void syncWindow(){String current=activePackage();if(current.isEmpty()||current.equals(getPackageName()))return;if(!current.equals(pkg)){pkg=current;last="";stable=0;unknown=0;failed.clear();pending=null;}if(GAME.equals(pkg)){if(panel==null)show();}else if(panel!=null){wm.removeView(panel);panel=null;}}
+ void syncWindow(){String current=activePackage();if(current.isEmpty()||current.equals(getPackageName()))return;if(!current.equals(pkg)){pkg=current;last="";stable=0;unknown=0;failed.clear();pending=null;before=null;deferredCount=0;}if(GAME.equals(pkg)){if(panel==null)show();}else if(panel!=null){wm.removeView(panel);panel=null;}}
  public void onAccessibilityEvent(AccessibilityEvent e){syncWindow();}
- void show(){panel=new TextView(this);panel.setText(run?"STOP • Wznowiono":"BOT START");panel.setTextColor(-1);panel.setBackgroundColor(0xff174b70);panel.setPadding(16,12,16,12);WindowManager.LayoutParams p=new WindowManager.LayoutParams(-2,-2,WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,PixelFormat.TRANSLUCENT);p.gravity=Gravity.TOP|Gravity.LEFT;p.y=5;wm.addView(panel,p);panel.setOnClickListener(v->{run=!run;last="";stable=0;unknown=0;failed.clear();pending=null;panel.setText(run?"BOT STOP":"BOT START");});}
+ void show(){panel=new TextView(this);panel.setText(run?"STOP • Wznowiono":"BOT START");panel.setTextColor(-1);panel.setBackgroundColor(0xff174b70);panel.setPadding(16,12,16,12);WindowManager.LayoutParams p=new WindowManager.LayoutParams(-2,-2,WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,PixelFormat.TRANSLUCENT);p.gravity=Gravity.TOP|Gravity.LEFT;p.y=5;wm.addView(panel,p);panel.setOnClickListener(v->{run=!run;last="";stable=0;unknown=0;failed.clear();pending=null;before=null;deferredCount=0;panel.setText(run?"BOT STOP":"BOT START");});}
  boolean cfg(String k){return getSharedPreferences("cfg",0).getBoolean(k,true);}
  Runnable loop=new Runnable(){public void run(){syncWindow();if(run&&!busy&&inGame()){busy=true;takeScreenshot(0,getMainExecutor(),new TakeScreenshotCallback(){public void onSuccess(ScreenshotResult s){try{Bitmap b=Bitmap.wrapHardwareBuffer(s.getHardwareBuffer(),s.getColorSpace());if(b!=null){Bitmap copy=b.copy(Bitmap.Config.ARGB_8888,false);b.recycle();if(run&&inGame())process(copy);copy.recycle();}}catch(Exception e){status("Błąd obrazu: "+e.getClass().getSimpleName());}finally{s.getHardwareBuffer().close();busy=false;}}public void onFailure(int e){busy=false;status("Błąd zrzutu: "+e);}});}h.postDelayed(this,1400);}};
  void status(String msg){if(panel!=null)panel.setText((run?"STOP • ":"START • ")+msg);}
@@ -19,16 +19,19 @@ public class Bot extends AccessibilityService {
  Grid grid=detect(b);if(grid==null){status("Nie znaleziono siatki");return;}
  char[][] board=grid.cells;gridX=grid.x;gridY=grid.y;gridRows=board.length;gridCols=board[0].length;
  String now=gridX+":"+gridY+":"+gridRows+":"+gridCols+":"+Arrays.deepToString(board);
- if(!now.equals(last)){last=now;stable=0;pending=null;failed.clear();status("Siatka "+gridCols+"x"+gridRows+" • pola "+grid.known);return;}
+ if(!now.equals(last)){if(pending!=null&&before!=null){if(cfg("compare"))compare(before,grid,predicted);deferredCount=deferredMove?deferredCount+1:0;}before=null;last=now;stable=0;pending=null;failed.clear();status("Siatka "+gridCols+"x"+gridRows+" • pola "+grid.known);return;}
  if(stable<1000)stable++;if(stable<1)return;
- if(pending!=null){if(SystemClock.elapsedRealtime()-sentAt<6500){status("Czekam na efekt");return;}failed.add(Arrays.toString(pending));pending=null;}
+ if(pending!=null){if(SystemClock.elapsedRealtime()-sentAt<Strategy.get(getSharedPreferences("cfg",0),6)*1000L){status("Czekam na efekt");return;}failed.add(Arrays.toString(pending));pending=null;}
+ android.content.SharedPreferences prefs=getSharedPreferences("cfg",0);
+ Solver.damage=Strategy.get(prefs,0);Solver.combine=Strategy.get(prefs,1);Solver.createWeight=Strategy.get(prefs,2);Solver.forecast=Strategy.get(prefs,3);Solver.depth=Strategy.get(prefs,4);Solver.delayLimit=Strategy.get(prefs,5);Solver.deferred=deferredCount;Solver.adaptive=cfg("adaptive");
  int[] m=Solver.best(board,15,failed);
  if(m==null){status("Brak pewnego ruchu • "+grid.known+" • pominięte "+failed.size());return;}
  status(gridCols+"x"+gridRows+" • pola "+grid.known+" • "+Solver.reason);
  if(!cfg("auto")){panel.setText("STOP • R"+(m[0]+1)+" K"+(m[1]+1)+" → R"+(m[2]+1)+" K"+(m[3]+1));return;}
- pending=m;sentAt=SystemClock.elapsedRealtime();
+ before=grid;predicted=Solver.predictedTargets;deferredMove=Solver.hasCombo(board)&&!Solver.isCombo(board,m);pending=m;sentAt=SystemClock.elapsedRealtime();
  tap(src,(int)Math.round(gridX+74.4*m[1]),(int)Math.round(gridY+74.4*m[0]),(int)Math.round(gridX+74.4*m[3]),(int)Math.round(gridY+74.4*m[2]));
  }finally{if(b!=src)b.recycle();}}
+ void compare(Grid prev,Grid next,int estimate){if(prev.x!=next.x||prev.y!=next.y||prev.cells.length!=next.cells.length||prev.cells[0].length!=next.cells[0].length)return;int changed=0,visible=0;for(int r=0;r<prev.cells.length;r++)for(int c=0;c<prev.cells[r].length;c++){char a=prev.cells[r][c],z=next.cells[r][c];if(Solver.obstacle(a)&&z!=a&&z!='?')changed++;if(a!='?'&&z!='?'&&a!=z)visible++;}getSharedPreferences("cfg",0).edit().putString("lastComparison","Ostatni ruch: przewidywane trafienia "+estimate+"; widoczne zmiany przeszkód "+changed+"; zmienione pola "+visible+" (szacunek)").apply();}
  static class Grid {int x,y,known,active;double quality;char[][] cells;Grid(int x,int y,int rows,int cols){this.x=x;this.y=y;cells=new char[rows][cols];}}
  Grid detect(Bitmap b){
   Grid best=null;
