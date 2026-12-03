@@ -19,8 +19,8 @@ public class Bot extends AccessibilityService {
  Grid grid=detect(b);if(grid==null){recalibrate=true;if(++stuck>=12)stop("Nie znaleziono siatki — wznow ręcznie");else status("Ponowna kalibracja "+stuck);return;}
  char[][] board=grid.cells;gridX=grid.x;gridY=grid.y;gridRows=board.length;gridCols=board[0].length;gridPitch=grid.pitch;
  String now=gridX+":"+gridY+":"+gridPitch+":"+gridRows+":"+gridCols+":"+Arrays.deepToString(board);
- if(!now.equals(last)){stuck=0;recoveries=0;if(pending!=null&&before!=null){if(cfg("compare"))compare(before,grid,predicted);deferredCount=deferredMove?deferredCount+1:0;}before=null;last=now;stable=0;pending=null;failed.clear();status("Siatka "+gridCols+"x"+gridRows+" • pola "+grid.known);return;}
- if(stable<1000)stable++;if(stable<1)return;
+ if(last.isEmpty()||(!now.equals(last)&&!similar(lastGrid,grid))){if(pending!=null){stuck=0;recoveries=0;}if(pending!=null&&before!=null){if(cfg("compare"))compare(before,grid,predicted);deferredCount=deferredMove?deferredCount+1:0;}before=null;last=now;lastGrid=grid;stable=0;pending=null;failed.clear();status("Siatka "+gridCols+"x"+gridRows+" • pola "+grid.known);return;}
+ last=now;lastGrid=grid;if(stable<1000)stable++;if(stable<1)return;
  if(pending!=null){if(SystemClock.elapsedRealtime()-sentAt<Strategy.get(getSharedPreferences("cfg",0),6)*1000L){status("Czekam na efekt");return;}failed.add(Arrays.toString(pending));pending=null;}
  android.content.SharedPreferences prefs=getSharedPreferences("cfg",0);
  Solver.damage=Strategy.get(prefs,0);Solver.combine=Strategy.get(prefs,1);Solver.createWeight=Strategy.get(prefs,2);Solver.forecast=Strategy.get(prefs,3);Solver.depth=Strategy.get(prefs,4);Solver.delayLimit=Strategy.get(prefs,5);Solver.deferred=deferredCount;Solver.adaptive=cfg("adaptive");
@@ -33,7 +33,11 @@ public class Bot extends AccessibilityService {
  }finally{if(b!=src)b.recycle();}}
  void compare(Grid prev,Grid next,int estimate){if(prev.pitch!=next.pitch||prev.x!=next.x||prev.y!=next.y||prev.cells.length!=next.cells.length||prev.cells[0].length!=next.cells[0].length)return;int changed=0,visible=0;for(int r=0;r<prev.cells.length;r++)for(int c=0;c<prev.cells[r].length;c++){char a=prev.cells[r][c],z=next.cells[r][c];if(Solver.obstacle(a)&&z!=a&&z!='?')changed++;if(a!='?'&&z!='?'&&a!=z)visible++;}getSharedPreferences("cfg",0).edit().putString("lastComparison","Ostatni ruch: przewidywane trafienia "+estimate+"; widoczne zmiany przeszkód "+changed+"; zmienione pola "+visible+" (szacunek)").apply();}
  static class Grid {int x,y,known,active;double quality,pitch=74.4;char[][] cells;Grid(int x,int y,int rows,int cols){this.x=x;this.y=y;cells=new char[rows][cols];}}
- Grid cachedGeometry;
+ Grid cachedGeometry,lastGrid;
+ boolean similar(Grid a,Grid b){
+  if(a==null||Math.abs(a.x-b.x)>4||Math.abs(a.y-b.y)>4||Math.abs(a.pitch-b.pitch)>1||a.cells.length!=b.cells.length||a.cells[0].length!=b.cells[0].length)return false;
+  int diff=0;for(int r=0;r<a.cells.length;r++)for(int c=0;c<a.cells[r].length;c++)if(a.cells[r][c]!=b.cells[r][c]&&++diff>2)return false;return true;
+ }
  // Search an extensible lattice: unknown cells remain holes, never compressed.
  // Fast sparse template comparison uses the same relative crop as full matching.
  double sparse(Bitmap b,int x,int y,double pitch,Bitmap t){
@@ -45,9 +49,9 @@ public class Bot extends AccessibilityService {
  }
  String[] tileKeys={"R","G","B","Y","L","P","T","H","V","X","X2","O","C"};
  Grid lattice(double pitch,double cx,double cy){
+  while(cx-pitch>=pitch*.43+2)cx-=pitch;
+  while(cy-pitch>=360+pitch*.43)cy-=pitch;
   int x=(int)Math.round(cx),y=(int)Math.round(cy);
-  while(x-pitch>=pitch*.43+2)x=(int)Math.round(x-pitch);
-  while(y-pitch>=360+pitch*.43)y=(int)Math.round(y-pitch);
   int cols=1+(int)Math.floor((689-pitch*.43-x)/pitch),rows=1+(int)Math.floor((1320-pitch*.43-y)/pitch);
   if(cols<1||rows<1)return null;Grid q=new Grid(x,y,rows,cols);q.pitch=pitch;return q;
  }
@@ -69,6 +73,7 @@ public class Bot extends AccessibilityService {
    for(String t:tileKeys){double d=dist(p,templates.get(t));if(d<min){min=d;k=t;}}p.recycle();
    char ch=min<23?k.charAt(0):'?';
    if(ch=='T'&&q.pitch>=60&&chainHint(b,x,y))ch='Z';
+   if(ch=='?')ch=colorHint(b,x,y,q.pitch);
    if(ch=='?'&&q.pitch>=55)ch=obstacleHint(b,x,y);
    q.cells[r][c]=ch;if(ch!='?')q.known++;if(Solver.movable(ch)){q.active++;q.quality+=35-min;}
   }return q;
@@ -92,6 +97,8 @@ public class Bot extends AccessibilityService {
      if(best==null||g.quality>best.quality)best=g;
     }
    }
+   Grid standard=lattice(74.4,345.5,841);
+   if(standard!=null){standard.quality=quick(b,standard);if(best==null||standard.quality>=best.quality*.88)best=standard;}
    if(best==null)return null;cachedGeometry=best;best=classify(b,best);
   }
   if(best.active<3)return null;
@@ -101,6 +108,18 @@ public class Bot extends AccessibilityService {
   Grid out=new Grid((int)Math.round(best.x+best.pitch*left),(int)Math.round(best.y+best.pitch*top),bottom-top+1,right-left+1);out.pitch=best.pitch;
   for(int r=top;r<=bottom;r++)for(int c=left;c<=right;c++)out.cells[r-top][c-left]=best.cells[r][c];
   out.known=best.known;out.active=best.active;return out;
+ }
+ char colorHint(Bitmap b,int x,int y,double pitch){
+  int[] count=new int[3];int n=0;
+  int radius=(int)(pitch*.24),step=Math.max(2,radius/4);
+  for(int dy=-radius;dy<=radius;dy+=step)for(int dx=-radius;dx<=radius;dx+=step){
+   int p=b.getPixel(x+dx,y+dy),r=Color.red(p),g=Color.green(p),z=Color.blue(p);n++;
+   if(r>150&&r>g*1.65&&r>z*1.65)count[0]++;
+   else if(g>100&&g>r*1.5&&g>z*1.5)count[1]++;
+   else if(z>145&&z>r*1.7&&z>g*1.25&&g<155)count[2]++;
+  }
+  int k=0;for(int i=1;i<3;i++)if(count[i]>count[k])k=i;
+  return count[k]>=n*.72?"RGB".charAt(k):'?';
  }
  boolean chainHint(Bitmap b,int x,int y){int gold=0;for(int d=-22;d<=22;d+=4){for(int off=-4;off<=4;off+=4){int p=b.getPixel(x+d,y+d+off),r=Color.red(p),g=Color.green(p),bl=Color.blue(p);if(r>150&&g>95&&g<r&&bl<85)gold++;}}return gold>=21;}
  char obstacleHint(Bitmap b,int x,int y){int purple=0,green=0,ice=0,yellow=0,flowers=0,navy=0,stone=0,n=0;for(int dy=-24;dy<=24;dy+=6)for(int dx=-24;dx<=24;dx+=6){int p=b.getPixel(x+dx,y+dy),r=Color.red(p),g=Color.green(p),bl=Color.blue(p);n++;if(r>140&&g>95&&bl>65&&r>=g&&g>=bl&&r-bl<100)stone++;if(bl>r+18&&bl>g+8&&r<115&&g<145&&bl<190)navy++;if(bl>r+15&&r>g+18&&bl>100)purple++;if(g>r+15&&g>bl+5&&g<150)green++;if(bl>180&&g>145&&r<140)ice++;if(r>200&&g>120&&bl<100)yellow++;if(r>180&&g>145&&bl>130&&r-bl<80)flowers++;}if(stone>n*.83)return 'W';if(navy>n*.40)return 'J';if(green>n*.23&&flowers>n*.15)return 'M';if(purple>n*.60)return 'Q';if(ice>n*.60)return 'F';if(yellow>n*.80)return 'F';return '?';}
