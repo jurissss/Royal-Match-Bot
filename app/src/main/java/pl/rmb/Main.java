@@ -4,7 +4,7 @@ public class Main extends Activity {
  public void onCreate(Bundle b){super.onCreate(b);
  SharedPreferences p=getSharedPreferences("cfg",0);
  ScrollView scroll=new ScrollView(this);LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(24,40,24,40);scroll.addView(l);setContentView(scroll);
- TextView t=new TextView(this);t.setText("Royal Match Bot 1.6\nUstawienia zapisują się automatycznie. Wróć do gry, aby wznowić działanie.");t.setTextSize(20);l.addView(t);
+ TextView t=new TextView(this);t.setText("Royal Match Bot 2.0\nUstawienia zapisują się automatycznie. Wróć do gry, aby wznowić działanie.");t.setTextSize(20);l.addView(t);
  Button a=new Button(this);a.setText("Ustawienia dostępności");l.addView(a);a.setOnClickListener(v->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
  for(String[] s:new String[][]{{"auto","Tryb automatyczny"},{"coins","Monety: maks. 1900 (zakup nadal zablokowany)"},{"next","Kolejne poziomy"},{"retry","Ponawianie (eksperymentalne)"},{"events","Wydarzenia (ręcznie)"}})check(l,p,s[0],s[1]);
  TextView header=new TextView(this);header.setText("Strategia rozgrywki");header.setTextSize(22);l.addView(header);

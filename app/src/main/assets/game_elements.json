@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "note": "Reference rules; not all are recognized or connected to the solver yet.",
+  "elements": {
+    "frog": {
+      "kind": "falling",
+      "collect": "bottom",
+      "rise_if_no_progress": 1
+    },
+    "crate": {
+      "kind": "obstacle",
+      "adjacent_match": true,
+      "powerup_hit": true
+    },
+    "crate_two_layers": {
+      "kind": "obstacle",
+      "layers": 2
+    },
+    "stone": {
+      "kind": "obstacle",
+      "layers": 3,
+      "powerup_hit": true
+    },
+    "sea_mine": {
+      "kind": "generator",
+      "hits": 5
+    },
+    "propeller_machine": {
+      "kind": "generator",
+      "hits": 4
+    },
+    "radar": {
+      "kind": "generator",
+      "hits": 4
+    },
+    "clock_tower": {
+      "kind": "obstacle",
+      "hits": 6
+    },
+    "purple_border": {
+      "kind": "board_modifier"
+    },
+    "light_ball": {
+      "kind": "powerup"
+    },
+    "super_light_ball": {
+      "kind": "powerup",
+      "multiplier": 2
+    }
+  }
+}
