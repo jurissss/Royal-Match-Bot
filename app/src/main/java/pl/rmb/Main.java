@@ -1,0 +1,5 @@
+package pl.rmb;
+import android.app.*;import android.os.*;import android.content.*;import android.provider.Settings;import android.widget.*;
+public class Main extends Activity {
+ public void onCreate(Bundle b){super.onCreate(b); LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(24,24,24,24);setContentView(l); TextView t=new TextView(this);t.setText("Royal Match Bot — prototyp\nWłącz usługę dostępności, następnie otwórz grę. Panel START/STOP pojawi się w grze.");l.addView(t);Button a=new Button(this);a.setText("Ustawienia dostępności");l.addView(a);a.setOnClickListener(v->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))); for(String[] s:new String[][]{{"auto","Tryb automatyczny"},{"coins","Monety: maks. 1900 na próbę"},{"next","Kolejne poziomy"},{"retry","Ponawianie (wymaga rozpoznania ekranu)"},{"events","Wydarzenia"}}){CheckBox c=new CheckBox(this);c.setText(s[1]);c.setChecked(getSharedPreferences("cfg",0).getBoolean(s[0],true));l.addView(c);c.setOnCheckedChangeListener((v,x)->getSharedPreferences("cfg",0).edit().putBoolean(s[0],x).apply());} }
+}
