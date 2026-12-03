@@ -5,13 +5,14 @@ public class Solver {
  static boolean color(char c){return "RGBY".indexOf(c)>=0;}
  static boolean power(char c){return "LPTHV".indexOf(c)>=0;}
  static boolean movable(char c){return color(c)||power(c);}
- static boolean obstacle(char c){return "XOCQFJM".indexOf(c)>=0;}
+ static boolean obstacle(char c){return "XOCQFJMWZ".indexOf(c)>=0;}
  static boolean inside(char[][] b,int r,int c){return r>=0&&r<b.length&&c>=0&&c<b[r].length;}
  static char[][] copy(char[][] b){char[][] n=new char[b.length][];for(int i=0;i<b.length;i++)n[i]=b[i].clone();return n;}
  static class Move {int r,c,y,x;double value;int destroyed,targets;char[][] next;Move(int r,int c,int y,int x){this.r=r;this.c=c;this.y=y;this.x=x;}}
  static String reason="";static int candidates=0; static int remaining=15; static double goalWeight=30;
  public static int[] best(char[][] b){return best(b,15);}
- public static int[] best(char[][] b,int movesLeft){remaining=movesLeft;goalWeight=movesLeft<=3?60:movesLeft<=6?45:30;List<Move> moves=generate(b);candidates=moves.size();if(moves.isEmpty()){reason="brak ruchu";return null;}Move best=null;double high=-1e9;for(Move m:moves){double v=m.value+(remaining<=1?0:0.68*future(m.next,Math.min(2,remaining-1)));if(v>high){high=v;best=m;}}reason=(best.r==best.y&&best.c==best.x?"aktywacja":power(b[best.r][best.c])&&power(b[best.y][best.x])?"kombinacja":"plan 3 ruchów")+" zniszcz. "+best.destroyed+" • cele "+best.targets;return new int[]{best.r,best.c,best.y,best.x};}
+ public static int[] best(char[][] b,int movesLeft){return best(b,movesLeft,Collections.emptySet());}
+ public static int[] best(char[][] b,int movesLeft,Set<String> excluded){remaining=movesLeft;goalWeight=movesLeft<=3?60:movesLeft<=6?45:30;List<Move> moves=generate(b);moves.removeIf(m->excluded.contains(Arrays.toString(new int[]{m.r,m.c,m.y,m.x})));candidates=moves.size();if(moves.isEmpty()){reason="brak ruchu";return null;}Move best=null;double high=-1e9;for(Move m:moves){double v=m.value+(remaining<=1?0:0.68*future(m.next,Math.min(2,remaining-1)));if(v>high){high=v;best=m;}}reason=(best.r==best.y&&best.c==best.x?"aktywacja":power(b[best.r][best.c])&&power(b[best.y][best.x])?"kombinacja":"plan 3 ruchów")+" zniszcz. "+best.destroyed+" • cele "+best.targets;return new int[]{best.r,best.c,best.y,best.x};}
  static double future(char[][] b,int depth){if(depth==0)return 0;List<Move> ms=generate(b);double max=0;for(Move m:ms.subList(0,Math.min(5,ms.size())))max=Math.max(max,m.value+(depth>1?0.65*future(m.next,depth-1):0));return max;}
  static List<Move> generate(char[][] b){List<Move> out=new ArrayList<>();for(int r=0;r<b.length;r++)for(int c=0;c<b[r].length;c++){char a=b[r][c];if(!movable(a))continue;if(power(a))add(b,out,new Move(r,c,r,c));for(int[] d:new int[][]{{0,1},{1,0}}){int y=r+d[0],x=c+d[1];if(inside(b,y,x)&&movable(b[y][x])&&a!=b[y][x]||inside(b,y,x)&&power(a)&&power(b[y][x]))add(b,out,new Move(r,c,y,x));}}out.sort((a,z)->Double.compare(z.value,a.value));return out;}
  static void add(char[][] b,List<Move> out,Move m){char a=b[m.r][m.c],z=b[m.y][m.x];boolean tap=m.r==m.y&&m.c==m.x;char[][] n=copy(b);boolean[][] hit=new boolean[b.length][b[0].length];double value=0;char create=0;
